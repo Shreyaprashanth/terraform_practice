@@ -1,46 +1,106 @@
+# ------------------------------------------------------------
+# Task: VPC, Internet Gateway, public and private subnets,
+# NAT Gateway, 2 route tables, 2 instances (public + private)
+# Region and zone are variables below, so they change in one place
+# ------------------------------------------------------------
+
 provider "aws" {
-  region = "ap-southeast-3"
+  region = var.region
 }
 
-resource "aws_vpc" "my_vpc" {
-  cidr_block = "10.0.0.0/16"
+# Change these values before running terraform apply
+variable "region" {
+  description = "AWS region"
+  default     = "ap-south-1" # Mumbai
+}
+
+variable "az" {
+  description = "Availability Zone inside the region"
+  default     = "ap-south-1a"
+}
+
+variable "key_name" {
+  description = "Key pair (.ppk) for the public instance, used in PuTTY"
+  default     = "my-public-key"
+}
+
+variable "private_key_name" {
+  description = "Key pair (.pem) for the private instance"
+  default     = "my-private-key"
+}
+
+variable "my_ip" {
+  description = "Your public IP with /32, allowed to SSH into the public instance"
+  default     = "0.0.0.0/0" # replace with your IP, for example 49.36.10.20/32
+}
+
+# 1. VPC
+resource "aws_vpc" "lab_example" {
+  cidr_block           = "10.0.0.0/16"
+  instance_tenancy     = "default"
+  enable_dns_hostnames = true
 
   tags = {
-    Name = "Shreya-KP-VPC"
+    Name = "lab_vpc"
   }
 }
 
+# 2. Internet Gateway, attached to the VPC
+resource "aws_internet_gateway" "igw" {
+  vpc_id = aws_vpc.lab_example.id
+
+  tags = {
+    Name = "lab_igw"
+  }
+}
+
+# 3. Public subnet (instances here get a public IP)
 resource "aws_subnet" "public" {
-  vpc_id                  = aws_vpc.my_vpc.id
+  vpc_id                  = aws_vpc.lab_example.id
   cidr_block              = "10.0.1.0/24"
-  availability_zone       = "ap-southeast-3a"
+  availability_zone       = var.az
   map_public_ip_on_launch = true
 
   tags = {
-    Name = "Shreya-KP-Public-Subnet"
+    Name = "lab_public_subnet"
   }
 }
 
+# 4. Private subnet (no public IP)
 resource "aws_subnet" "private" {
-  vpc_id            = aws_vpc.my_vpc.id
+  vpc_id            = aws_vpc.lab_example.id
   cidr_block        = "10.0.2.0/24"
-  availability_zone = "ap-southeast-3a"
+  availability_zone = var.az
 
   tags = {
-    Name = "Shreya-KP-Private-Subnet"
+    Name = "lab_private_subnet"
   }
 }
 
-resource "aws_internet_gateway" "igw" {
-  vpc_id = aws_vpc.my_vpc.id
+# 5. Elastic IP for the NAT Gateway
+resource "aws_eip" "nat_eip" {
+  domain = "vpc"
 
   tags = {
-    Name = "Shreya-KP-IGW"
+    Name = "lab_nat_eip"
   }
 }
 
+# 6. NAT Gateway (zonal), placed in the PUBLIC subnet
+resource "aws_nat_gateway" "nat" {
+  allocation_id = aws_eip.nat_eip.id
+  subnet_id     = aws_subnet.public.id
+
+  tags = {
+    Name = "lab_nat_gw"
+  }
+
+  depends_on = [aws_internet_gateway.igw]
+}
+
+# 7. Public route table: internet traffic goes to the Internet Gateway
 resource "aws_route_table" "public_rt" {
-  vpc_id = aws_vpc.my_vpc.id
+  vpc_id = aws_vpc.lab_example.id
 
   route {
     cidr_block = "0.0.0.0/0"
@@ -48,36 +108,13 @@ resource "aws_route_table" "public_rt" {
   }
 
   tags = {
-    Name = "Shreya-KP-Public-RT"
+    Name = "lab_public_rt"
   }
 }
 
-resource "aws_route_table_association" "public_assoc" {
-  subnet_id      = aws_subnet.public.id
-  route_table_id = aws_route_table.public_rt.id
-}
-
-resource "aws_eip" "nat_eip" {
-  domain = "vpc"
-
-  tags = {
-    Name = "Shreya-KP-NAT-EIP"
-  }
-}
-
-resource "aws_nat_gateway" "nat" {
-  allocation_id = aws_eip.nat_eip.id
-  subnet_id     = aws_subnet.public.id
-
-  depends_on = [aws_internet_gateway.igw]
-
-  tags = {
-    Name = "Shreya-KP-NAT"
-  }
-}
-
+# 8. Private route table: internet traffic goes to the NAT Gateway
 resource "aws_route_table" "private_rt" {
-  vpc_id = aws_vpc.my_vpc.id
+  vpc_id = aws_vpc.lab_example.id
 
   route {
     cidr_block     = "0.0.0.0/0"
@@ -85,8 +122,14 @@ resource "aws_route_table" "private_rt" {
   }
 
   tags = {
-    Name = "Shreya-KP-Private-RT"
+    Name = "lab_private_rt"
   }
+}
+
+# 9. Attach each route table to its subnet
+resource "aws_route_table_association" "public_assoc" {
+  subnet_id      = aws_subnet.public.id
+  route_table_id = aws_route_table.public_rt.id
 }
 
 resource "aws_route_table_association" "private_assoc" {
@@ -94,31 +137,18 @@ resource "aws_route_table_association" "private_assoc" {
   route_table_id = aws_route_table.private_rt.id
 }
 
-data "aws_ami" "amazon_linux" {
-  most_recent = true
-  owners      = ["amazon"]
-
-  filter {
-    name   = "name"
-    values = ["al2023-ami-2023.*-x86_64"]
-  }
-
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
-}
-
-resource "aws_security_group" "my_sg" {
-  name_prefix = "Shreya-KP-SG-"
-  vpc_id      = aws_vpc.my_vpc.id
+# 10. Security groups
+# Public instance: SSH from your IP
+resource "aws_security_group" "public_sg" {
+  name   = "lab_public_sg"
+  vpc_id = aws_vpc.lab_example.id
 
   ingress {
-    description = "SSH access"
+    description = "SSH from my IP"
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.my_ip]
   }
 
   egress {
@@ -129,48 +159,78 @@ resource "aws_security_group" "my_sg" {
   }
 
   tags = {
-    Name = "Shreya-KP-Security-Group"
+    Name = "lab_public_sg"
   }
 }
 
-resource "aws_instance" "public_ec2" {
-  ami                         = data.aws_ami.amazon_linux.id
-  instance_type               = "t3.micro"
-  key_name                    = "jakarta-key"
-  subnet_id                   = aws_subnet.public.id
-  vpc_security_group_ids      = [aws_security_group.my_sg.id]
-  associate_public_ip_address = true
+# Private instance: SSH only from the public instance (bastion)
+resource "aws_security_group" "private_sg" {
+  name   = "lab_private_sg"
+  vpc_id = aws_vpc.lab_example.id
+
+  ingress {
+    description     = "SSH from the public instance only"
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [aws_security_group.public_sg.id]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
 
   tags = {
-    Name = "Shreya-KP-Public-EC2"
+    Name = "lab_private_sg"
   }
 }
 
-resource "aws_instance" "private_ec2" {
-  ami                         = data.aws_ami.amazon_linux.id
-  instance_type               = "t3.micro"
-  key_name                    = "jakarta-key"
-  subnet_id                   = aws_subnet.private.id
-  vpc_security_group_ids      = [aws_security_group.my_sg.id]
-  associate_public_ip_address = false
+# Latest Ubuntu 24.04 image
+data "aws_ami" "ubuntu" {
+  most_recent = true
+  owners      = ["099720109477"] # Canonical
+
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
+  }
+}
+
+# 11. Public instance (also works as the bastion host)
+resource "aws_instance" "public_instance" {
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type          = "t3.micro"
+  subnet_id              = aws_subnet.public.id
+  vpc_security_group_ids = [aws_security_group.public_sg.id]
+  key_name               = var.key_name
 
   tags = {
-    Name = "Shreya-KP-Private-EC2"
+    Name = "lab_public_instance"
   }
 }
 
-output "vpc_id" {
-  value = aws_vpc.my_vpc.id
+# 12. Private instance (no public IP)
+resource "aws_instance" "private_instance" {
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type          = "t3.micro"
+  subnet_id              = aws_subnet.private.id
+  vpc_security_group_ids = [aws_security_group.private_sg.id]
+  key_name               = var.private_key_name
+
+  tags = {
+    Name = "lab_private_instance"
+  }
 }
 
-output "public_ec2_ip" {
-  value = aws_instance.public_ec2.public_ip
+# Printed after terraform apply
+output "public_instance_ip" {
+  value = aws_instance.public_instance.public_ip
 }
 
-output "private_ec2_ip" {
-  value = aws_instance.private_ec2.private_ip
+output "private_instance_ip" {
+  value = aws_instance.private_instance.private_ip
 }
 
-
- 
-  
