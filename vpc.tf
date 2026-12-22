@@ -11,22 +11,22 @@ provider "aws" {
 # Change these values before running terraform apply
 variable "region" {
   description = "AWS region"
-  default     = "ap-south-1" # Mumbai
+  default     = "af-south-1" # Cape Town
 }
 
 variable "az" {
   description = "Availability Zone inside the region"
-  default     = "ap-south-1a"
+  default     = "af-south-1a"
 }
 
 variable "key_name" {
   description = "Key pair (.ppk) for the public instance, used in PuTTY"
-  default     = "shreya-public-key"
+  default     = "my-public-key"
 }
 
 variable "private_key_name" {
   description = "Key pair (.pem) for the private instance"
-  default     = "shreya-private-key"
+  default     = "my-private-key"
 }
 
 variable "my_ip" {
@@ -233,4 +233,3 @@ output "public_instance_ip" {
 output "private_instance_ip" {
   value = aws_instance.private_instance.private_ip
 }
-
