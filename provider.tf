@@ -1,9 +1,6 @@
-
-
 provider "aws" {
-  region = "us-east-1"
+  region = "ap-southeast-3"
 }
-
 
 resource "aws_vpc" "my_vpc" {
   cidr_block = "10.0.0.0/16"
@@ -13,11 +10,10 @@ resource "aws_vpc" "my_vpc" {
   }
 }
 
-
 resource "aws_subnet" "public" {
   vpc_id                  = aws_vpc.my_vpc.id
   cidr_block              = "10.0.1.0/24"
-  availability_zone       = "us-east-1a"
+  availability_zone       = "ap-southeast-3a"
   map_public_ip_on_launch = true
 
   tags = {
@@ -28,7 +24,7 @@ resource "aws_subnet" "public" {
 resource "aws_subnet" "private" {
   vpc_id            = aws_vpc.my_vpc.id
   cidr_block        = "10.0.2.0/24"
-  availability_zone = "us-east-1a"
+  availability_zone = "ap-southeast-3a"
 
   tags = {
     Name = "Shreya-KP-Private-Subnet"
@@ -43,7 +39,6 @@ resource "aws_internet_gateway" "igw" {
   }
 }
 
-
 resource "aws_route_table" "public_rt" {
   vpc_id = aws_vpc.my_vpc.id
 
@@ -56,7 +51,6 @@ resource "aws_route_table" "public_rt" {
     Name = "Shreya-KP-Public-RT"
   }
 }
-
 
 resource "aws_route_table_association" "public_assoc" {
   subnet_id      = aws_subnet.public.id
@@ -71,7 +65,6 @@ resource "aws_eip" "nat_eip" {
   }
 }
 
-
 resource "aws_nat_gateway" "nat" {
   allocation_id = aws_eip.nat_eip.id
   subnet_id     = aws_subnet.public.id
@@ -82,7 +75,6 @@ resource "aws_nat_gateway" "nat" {
     Name = "Shreya-KP-NAT"
   }
 }
-
 
 resource "aws_route_table" "private_rt" {
   vpc_id = aws_vpc.my_vpc.id
@@ -97,12 +89,10 @@ resource "aws_route_table" "private_rt" {
   }
 }
 
-
 resource "aws_route_table_association" "private_assoc" {
   subnet_id      = aws_subnet.private.id
   route_table_id = aws_route_table.private_rt.id
 }
-
 
 data "aws_ami" "amazon_linux" {
   most_recent = true
@@ -119,21 +109,18 @@ data "aws_ami" "amazon_linux" {
   }
 }
 
-
 resource "aws_security_group" "my_sg" {
   name_prefix = "Shreya-KP-SG-"
   vpc_id      = aws_vpc.my_vpc.id
 
-  
   ingress {
-    description = "SSH from VPC"
+    description = "SSH access"
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["10.0.0.0/16"]
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
- 
   egress {
     from_port   = 0
     to_port     = 0
@@ -146,10 +133,10 @@ resource "aws_security_group" "my_sg" {
   }
 }
 
-
 resource "aws_instance" "public_ec2" {
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = "t3.micro"
+  key_name                    = "jakarta-key"
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.my_sg.id]
   associate_public_ip_address = true
@@ -159,10 +146,10 @@ resource "aws_instance" "public_ec2" {
   }
 }
 
-
 resource "aws_instance" "private_ec2" {
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = "t3.micro"
+  key_name                    = "jakarta-key"
   subnet_id                   = aws_subnet.private.id
   vpc_security_group_ids      = [aws_security_group.my_sg.id]
   associate_public_ip_address = false
@@ -171,7 +158,6 @@ resource "aws_instance" "private_ec2" {
     Name = "Shreya-KP-Private-EC2"
   }
 }
-
 
 output "vpc_id" {
   value = aws_vpc.my_vpc.id
@@ -184,3 +170,7 @@ output "public_ec2_ip" {
 output "private_ec2_ip" {
   value = aws_instance.private_ec2.private_ip
 }
+
+
+ 
+  
