@@ -21,12 +21,12 @@ variable "az" {
 
 variable "key_name" {
   description = "Key pair (.ppk) for the public instance, used in PuTTY"
-  default     = "my-public-key"
+  default     = "shreya-public-key"
 }
 
 variable "private_key_name" {
   description = "Key pair (.pem) for the private instance"
-  default     = "my-private-key"
+  default     = "shreya-private-key"
 }
 
 variable "my_ip" {
